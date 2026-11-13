@@ -218,6 +218,9 @@ func parseLightSet(args []string) (func(*device.Device) error, error) {
 			return nil, err
 		}
 	}
+	if zone.SetOp == proto.OpSetLighting && *colour != "" && *mode == proto.PerKeyMode {
+		return nil, errors.New("light set: mode 13 shows the per-key colours; set them with `keys set`")
+	}
 	change := func(l proto.Lighting) proto.Lighting {
 		if *mode >= 0 {
 			l.Mode = byte(*mode)
@@ -242,6 +245,11 @@ func parseLightSet(args []string) (func(*device.Device) error, error) {
 			return err
 		}
 		fmt.Printf("board: %s, generation %s\n", board.Name, board.Gen)
+		if zone.SetOp == proto.OpSetLighting && *colour != "" && *mode < 0 {
+			if cur, _, err := d.Lighting(zone); err == nil && cur.Mode == proto.PerKeyMode {
+				return errors.New("light set: the lighting is in mode 13 (per-key); pass -mode to leave it, or use `keys set`")
+			}
+		}
 		res, err := d.SetLighting(zone, change, *dry)
 		printLighting("before", zone, res.Before)
 		if res.Packet != (proto.Packet{}) {

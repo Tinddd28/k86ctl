@@ -52,3 +52,10 @@ func TestPerKeyLighting(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestColourNamePerKey(t *testing.T) {
+	l := Lighting{Mode: PerKeyMode, Flags: 0}
+	if got := l.ColourName(); got != "per-key pattern (set with keys set)" {
+		t.Fatalf("got %q", got)
+	}
+}

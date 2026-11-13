@@ -192,6 +192,8 @@ var presetColours = [...]string{"red", "orange", "yellow", "green", "cyan", "blu
 // ColourName describes what colour source the flags nibble selects.
 func (l Lighting) ColourName() string {
 	switch {
+	case l.Mode == PerKeyMode:
+		return "per-key pattern (set with keys set)"
 	case int(l.Flags) < len(presetColours):
 		return "preset " + presetColours[l.Flags]
 	case l.Flags == 7:

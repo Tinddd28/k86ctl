@@ -368,6 +368,11 @@ func (d *Device) SetLighting(z proto.Zone, change func(proto.Lighting) proto.Lig
 	}
 	res.Before = cur
 	res.Want = change(cur)
+	if z.SetOp == proto.OpSetLighting && res.Want.Mode == proto.PerKeyMode {
+		// Mode 13 takes its colours from the per-key blob; send the fields the
+		// way sharkfin does (verified to show the pattern on the K86).
+		res.Want = proto.PerKeyLighting(res.Want)
+	}
 	// A speed the board already holds is kept as is, even if out of the writable
 	// range (K86 reports wire speed 5 in static mode on its own); only a new value is checked.
 	check := res.Want

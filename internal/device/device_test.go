@@ -351,3 +351,18 @@ func TestSetKeyColors(t *testing.T) {
 		t.Fatal("unknown generation must be refused before I/O")
 	}
 }
+
+// Mode 13 must go out the way sharkfin sends it, whatever colour was merged in.
+func TestSetLightingNormalisesPerKeyMode(t *testing.T) {
+	// Real reply after `light set -color #d8ade0` in mode 13.
+	cur := proto.Packet{0x87, 0x0d, 0x01, 0x04, 0x07, 0xd8, 0xad, 0xe0}
+	fixed := proto.Packet{0x87, 0x0d, 0x01, 0x04, 0x00, 0x00, 0xc8, 0xc8}
+	f := &fakeTransport{replies: []proto.Packet{cur, {0x87}, fixed}}
+	res, err := newYC500(f).SetLighting(proto.MainZone, func(l proto.Lighting) proto.Lighting { return l }, false)
+	if err != nil || !res.Written {
+		t.Fatalf("res %+v, err %v", res, err)
+	}
+	if w := f.sent[1]; w[4] != 0 || w[5] != 0 || w[6] != 200 || w[7] != 200 {
+		t.Fatalf("mode 13 packet % x", w[:9])
+	}
+}
