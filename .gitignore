@@ -1,2 +1,5 @@
 /k86ctl
 /k86tui
+
+# personal device exports (sharkfin backups)
+*.sharkfin.json

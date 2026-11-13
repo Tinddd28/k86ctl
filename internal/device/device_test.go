@@ -289,3 +289,41 @@ func TestUploadScreenRefusals(t *testing.T) {
 		t.Fatal("refusals must not touch the device")
 	}
 }
+
+func TestReadLayer(t *testing.T) {
+	var replies []proto.Packet
+	for page := 0; page < 8; page++ {
+		var r proto.Packet
+		r[0], r[2] = 0, byte(0x29+page) // raw page data, no opcode echo
+		replies = append(replies, r)
+	}
+	f := &fakeTransport{replies: replies}
+	l, err := newK86(f).ReadLayer(true, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sent) != 8 {
+		t.Fatalf("sent %d requests, want 8", len(f.sent))
+	}
+	for page, p := range f.sent {
+		if p[0] != 0x90 || p[1] != 2 || p[2] != byte(page) {
+			t.Fatalf("request %d: % x", page, p[:8])
+		}
+	}
+	if l.Slot(0) != (proto.Slot{0, 0, 0x29, 0}) || l.Slot(16) != (proto.Slot{0, 0, 0x2A, 0}) {
+		t.Fatalf("pages not laid out in order: %v %v", l.Slot(0), l.Slot(16))
+	}
+}
+
+func TestReadLayerRefusals(t *testing.T) {
+	f := &fakeTransport{}
+	if _, err := newK86(f).ReadLayer(false, 3); err == nil {
+		t.Error("profile 3 accepted on a 3-profile board")
+	}
+	if _, err := newTest(f).ReadLayer(false, 0); err == nil {
+		t.Error("unknown generation accepted")
+	}
+	if len(f.sent) != 0 {
+		t.Fatal("refusals must not touch the device")
+	}
+}

@@ -3,6 +3,7 @@ package main
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -33,6 +34,9 @@ commands:
               Speed is the raw wire value 0..4 (5 freezes the animation). main: 0 is the fastest;
               side: 4 is the fastest. -n prints the packet without sending it.
               Colour names: red orange yellow green cyan blue magenta.
+  keymap get [-profile 0..2] [-fn] [-all] [-compare EXPORT.sharkfin.json]
+              read keymap layers (0x89 base, 0x90 Fn; read-only). Slots run down the columns,
+              6 rows each. -compare checks the read against a sharkfin export.
   screen upload [-slot 0..4] [-fit contain|cover|stretch] [-n] [-preview out.png] IMAGE
               upload a still picture (PNG/JPEG/GIF first frame) to a screen slot (0xA5/0x25).
               Writes the display flash, ~15 s. -n converts and writes the preview without
@@ -71,6 +75,8 @@ func main() {
 		if sync, err = parseTimeSync(args[2:]); err == nil {
 			err = withDevice(*devPath, gen, sync)
 		}
+	case len(args) >= 2 && args[0] == "keymap" && args[1] == "get":
+		err = cmdKeymapGet(*devPath, gen, args[2:])
 	case len(args) >= 2 && args[0] == "screen" && args[1] == "upload":
 		err = cmdScreenUpload(*devPath, gen, args[2:], false)
 	case len(args) >= 2 && args[0] == "screen" && args[1] == "clear":
@@ -258,6 +264,128 @@ func parseLightSet(args []string) (func(*device.Device) error, error) {
 // cmdScreenUpload uploads an image file, or with clear a solid colour frame.
 // There is no erase command we may use (0x2C wipes the display flash), so
 // "clear" overwrites the slot with a uniform picture.
+func cmdKeymapGet(devPath string, gen proto.Generation, args []string) error {
+	fs := flag.NewFlagSet("keymap get", flag.ContinueOnError)
+	profile := fs.Int("profile", 0, "profile 0..2")
+	fn := fs.Bool("fn", false, "read the Fn layer instead of the base layer")
+	all := fs.Bool("all", false, "read base and Fn layers of every profile")
+	compare := fs.String("compare", "", "sharkfin export to compare against")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("keymap get: unexpected argument %q", fs.Arg(0))
+	}
+	var ref *sharkfinExport
+	if *compare != "" {
+		var err error
+		if ref, err = loadSharkfinExport(*compare); err != nil {
+			return err
+		}
+	}
+	type job struct {
+		profile int
+		fn      bool
+	}
+	var jobs []job
+	return withDevice(devPath, gen, func(d *device.Device) error {
+		_, board, err := d.Detect()
+		if err != nil {
+			return err
+		}
+		if *all {
+			for p := 0; p < board.Profiles; p++ {
+				jobs = append(jobs, job{p, false}, job{p, true})
+			}
+		} else {
+			jobs = append(jobs, job{*profile, *fn})
+		}
+		mismatches := 0
+		for _, j := range jobs {
+			l, err := d.ReadLayer(j.fn, j.profile)
+			if err != nil {
+				return err
+			}
+			kind := "base"
+			if j.fn {
+				kind = "fn"
+			}
+			fmt.Printf("profile %d, %s layer:\n", j.profile, kind)
+			if ref == nil {
+				printLayer(&l)
+				continue
+			}
+			want, err := ref.layer(j.fn, j.profile)
+			if err != nil {
+				return err
+			}
+			n := 0
+			for i := 0; i < proto.KeymapSlots; i++ {
+				got, exp := l.Slot(i), want.Slot(i)
+				if got != exp {
+					n++
+					fmt.Printf("  slot %3d: board % x (%s), export % x (%s)\n", i, got[:], got, exp[:], exp)
+				}
+			}
+			if n == 0 {
+				fmt.Printf("  matches the export (%d slots)\n", proto.KeymapSlots)
+			}
+			mismatches += n
+		}
+		if ref != nil && mismatches > 0 {
+			return fmt.Errorf("%d slots differ from the export", mismatches)
+		}
+		return nil
+	})
+}
+
+func printLayer(l *proto.Layer) {
+	for i := 0; i < proto.KeymapSlots; i++ {
+		s := l.Slot(i)
+		if s.IsZero() {
+			continue
+		}
+		fmt.Printf("  slot %3d  col %2d row %d  % x  %s\n", i, i/6, i%6, s[:], s)
+	}
+}
+
+// sharkfinExport is the part of a sharkfin JSON export we read.
+type sharkfinExport struct {
+	DeviceID uint32  `json:"deviceId"`
+	Profiles [][]int `json:"profiles"`
+	FnLayers [][]int `json:"fnLayers"`
+}
+
+func loadSharkfinExport(path string) (*sharkfinExport, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var e sharkfinExport
+	if err := json.Unmarshal(b, &e); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &e, nil
+}
+
+func (e *sharkfinExport) layer(fn bool, profile int) (proto.Layer, error) {
+	var l proto.Layer
+	src := e.Profiles
+	if fn {
+		src = e.FnLayers
+	}
+	if profile >= len(src) || len(src[profile]) != proto.KeymapLayerLen {
+		return l, fmt.Errorf("export has no %d-byte layer for profile %d", proto.KeymapLayerLen, profile)
+	}
+	for i, v := range src[profile] {
+		if v < 0 || v > 255 {
+			return l, fmt.Errorf("export: byte %d of profile %d is %d", i, profile, v)
+		}
+		l[i] = byte(v)
+	}
+	return l, nil
+}
+
 func cmdScreenUpload(devPath string, gen proto.Generation, args []string, clear bool) error {
 	name := "screen upload"
 	if clear {

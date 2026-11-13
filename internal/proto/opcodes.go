@@ -14,6 +14,12 @@ const (
 	OpSetClock     = 0x28 // screen clock; write-only, stored in RAM, both families per PROTOCOL.md
 )
 
+// yc500Reads are generation-specific read opcodes allowed on yc500.
+var yc500Reads = map[byte]bool{
+	OpReadKeymap:  true,
+	OpReadFnLayer: true,
+}
+
 // yc500Writes are write opcodes implemented and allowed on yc500.
 var yc500Writes = map[byte]bool{
 	OpSetLighting:  true,
@@ -46,18 +52,19 @@ func (g Generation) String() string {
 
 // Board is an entry of the device-id registry.
 type Board struct {
-	Name   string
-	Gen    Generation
-	Screen *Screen // nil: no screen, or the upload path is not supported
+	Name     string
+	Gen      Generation
+	Screen   *Screen // nil: no screen, or the upload path is not supported
+	Profiles int     // onboard profiles (keymap layers per kind)
 }
 
 // KnownBoards maps the id from the 0x8F reply to a board. Source: sharkfin docs/BOARDS.md.
 var KnownBoards = map[uint32]Board{
 	// Verified on hardware 2026-11-13. Screen from sharkfin data/devices.json:
 	// w 240, h 135, mode 16, layers 5.
-	1168: {"Attack Shark K86 (3151:4015, yc3121)", GenYC500, &Screen{W: 240, H: 135, Slots: 5}},
-	2730: {"Attack Shark K86 (3151:5002, yc3123)", GenGen2, nil},
-	4094: {"Attack Shark K86 (3151:5056, ry6602)", GenGen2, nil},
+	1168: {"Attack Shark K86 (3151:4015, yc3121)", GenYC500, &Screen{W: 240, H: 135, Slots: 5}, 3},
+	2730: {"Attack Shark K86 (3151:5002, yc3123)", GenGen2, nil, 3},
+	4094: {"Attack Shark K86 (3151:5056, ry6602)", GenGen2, nil, 3},
 }
 
 func ParseGeneration(s string) (Generation, error) {
@@ -104,7 +111,7 @@ func CheckAllowed(op byte, gen Generation) error {
 	if gen == GenUnknown && !readOnlyShared[op] {
 		return fmt.Errorf("opcode 0x%02x needs a known firmware generation", op)
 	}
-	if gen == GenYC500 && yc500Writes[op] {
+	if gen == GenYC500 && (yc500Writes[op] || yc500Reads[op]) {
 		return nil
 	}
 	if gen != GenUnknown && !readOnlyShared[op] {

@@ -204,6 +204,50 @@ func (d *Device) UploadScreen(slot byte, data []byte, progress func(sent, total 
 	return res, nil
 }
 
+// readRaw sends a request whose reply is a raw data page (no opcode echo).
+func (d *Device) readRaw(p proto.Packet) (proto.Packet, error) {
+	if err := proto.CheckAllowed(p[0], d.gen); err != nil {
+		return proto.Packet{}, err
+	}
+	var reply proto.Packet
+	err := d.lim.Do(func() error {
+		if err := d.t.SetFeature(p); err != nil {
+			return err
+		}
+		d.sleep(ReplyDelay)
+		var err error
+		reply, err = d.t.GetFeature()
+		return err
+	})
+	if err == nil {
+		d.lastReply, d.haveLast = reply, true
+	}
+	return reply, err
+}
+
+// ReadLayer reads a whole keymap layer (base or Fn) of a profile. Read-only.
+func (d *Device) ReadLayer(fn bool, profile int) (proto.Layer, error) {
+	var l proto.Layer
+	if d.gen != proto.GenYC500 {
+		return l, fmt.Errorf("keymap read is implemented only for yc500 (generation: %s)", d.gen)
+	}
+	if profile < 0 || profile >= d.board.Profiles {
+		return l, fmt.Errorf("profile %d out of range 0..%d", profile, d.board.Profiles-1)
+	}
+	for page := 0; page < proto.KeymapPages; page++ {
+		req, err := proto.KeymapReadRequest(fn, byte(profile), byte(page))
+		if err != nil {
+			return l, err
+		}
+		r, err := d.readRaw(req)
+		if err != nil {
+			return l, fmt.Errorf("keymap page %d: %w", page, err)
+		}
+		copy(l[page*64:], r[:])
+	}
+	return l, nil
+}
+
 // SyncClock sets the screen clock to t. There is no read command, so it
 // cannot be verified by the host: check the screen. Only on yc500 for now.
 func (d *Device) SyncClock(t time.Time, dryRun bool) (proto.Packet, error) {
