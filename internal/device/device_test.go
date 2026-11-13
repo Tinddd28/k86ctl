@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"keyboard-soft/internal/hid"
 	"keyboard-soft/internal/proto"
 )
 
@@ -234,5 +235,57 @@ func TestSyncClockDryRunAndGate(t *testing.T) {
 	}
 	if _, err := newTest(f).SyncClock(ts, false); err == nil || len(f.sent) != 0 {
 		t.Fatal("unknown generation must be refused before I/O")
+	}
+}
+
+func newK86(f *fakeTransport) *Device {
+	d := newYC500(f)
+	d.board = proto.KnownBoards[1168]
+	d.lim = hid.NewLimiter(0)
+	return d
+}
+
+func TestUploadScreen(t *testing.T) {
+	f := &fakeTransport{replies: []proto.Packet{{0xA5, 0}, {0xA5, 1}}} // not ready, then ready
+	data := make([]byte, 240*135*2)
+	res, err := newK86(f).UploadScreen(0, data, nil)
+	if err != nil || !res.Accepted || res.Tries != 2 || res.Sent != 1158 {
+		t.Fatalf("res %+v, err %v", res, err)
+	}
+	if len(f.sent) != 2+1158 || f.sent[0][0] != 0xA5 || f.sent[2][0] != 0x25 || f.sent[len(f.sent)-1][4] != 0x85 {
+		t.Fatalf("unexpected traffic: %d packets", len(f.sent))
+	}
+}
+
+func TestUploadScreenNotAcceptedSendsNoPages(t *testing.T) {
+	replies := make([]proto.Packet, ScreenReadyTries)
+	for i := range replies {
+		replies[i] = proto.Packet{0x87, 1} // stale reply from some other command
+	}
+	f := &fakeTransport{replies: replies}
+	res, err := newK86(f).UploadScreen(0, make([]byte, 240*135*2), nil)
+	if err == nil || res.Sent != 0 || len(f.sent) != ScreenReadyTries {
+		t.Fatalf("res %+v, err %v, sent %d", res, err, len(f.sent))
+	}
+	for _, p := range f.sent {
+		if p[0] != 0xA5 {
+			t.Fatal("a page went out without acceptance")
+		}
+	}
+}
+
+func TestUploadScreenRefusals(t *testing.T) {
+	f := &fakeTransport{}
+	if _, err := newK86(f).UploadScreen(0, make([]byte, 10), nil); err == nil {
+		t.Error("wrong frame size accepted")
+	}
+	if _, err := newK86(f).UploadScreen(5, make([]byte, 240*135*2), nil); err == nil {
+		t.Error("slot 5 accepted")
+	}
+	if _, err := newTest(f).UploadScreen(0, make([]byte, 240*135*2), nil); err == nil {
+		t.Error("unknown generation accepted")
+	}
+	if len(f.sent) != 0 {
+		t.Fatal("refusals must not touch the device")
 	}
 }

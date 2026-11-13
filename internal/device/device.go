@@ -28,6 +28,7 @@ type Device struct {
 	t         Transport
 	lim       *hid.Limiter
 	gen       proto.Generation
+	board     proto.Board
 	lastReply proto.Packet
 	haveLast  bool
 	sleep     func(time.Duration)
@@ -121,6 +122,88 @@ func (d *Device) write(p proto.Packet) (reply proto.Packet, sent bool, err error
 	return reply, sent, err
 }
 
+// send is a SET with no GET at all (screen pages). Gate and rate limit apply.
+func (d *Device) send(p proto.Packet) error {
+	if err := proto.CheckAllowed(p[0], d.gen); err != nil {
+		return err
+	}
+	return d.lim.Do(func() error { return d.t.SetFeature(p) })
+}
+
+const (
+	// ScreenReadyTries/Gap: how the vendor polls the announce (sharkfin commands.rs).
+	ScreenReadyTries = 10
+	ScreenReadyGap   = 100 * time.Millisecond
+	// ScreenSettle is the pause after the last page (flash settle).
+	ScreenSettle = 2 * time.Second
+)
+
+// ScreenResult reports what UploadScreen did.
+type ScreenResult struct {
+	Announce      proto.Packet
+	AnnounceReply proto.Packet
+	Tries         int
+	Accepted      bool
+	Pages, Sent   int
+}
+
+// UploadScreen writes one still frame (already encoded, column-major RGB565)
+// into a picture slot. It announces the frame, polls until the board answers
+// reply[1] == 1, sends every page once and waits for the flash to settle.
+// If the board never accepts, no page is sent. There is no read-back.
+func (d *Device) UploadScreen(slot byte, data []byte, progress func(sent, total int)) (ScreenResult, error) {
+	var res ScreenResult
+	if d.gen != proto.GenYC500 {
+		return res, fmt.Errorf("screen upload is implemented only for yc500 (generation: %s)", d.gen)
+	}
+	s := d.board.Screen
+	if s == nil {
+		return res, fmt.Errorf("board %q has no supported screen; run identify first", d.board.Name)
+	}
+	if len(data) != s.FrameLen() {
+		return res, fmt.Errorf("frame is %d bytes, the %dx%d screen needs %d", len(data), s.W, s.H, s.FrameLen())
+	}
+	ann, err := proto.ScreenAnnounce(*s, slot, len(data))
+	if err != nil {
+		return res, err
+	}
+	pages, err := proto.ScreenPages(slot, data)
+	if err != nil {
+		return res, err
+	}
+	res.Announce, res.Pages = ann, len(pages)
+
+	for res.Tries < ScreenReadyTries {
+		if res.Tries > 0 {
+			d.sleep(ScreenReadyGap)
+		}
+		res.Tries++
+		reply, _, err := d.write(ann)
+		if err != nil {
+			return res, fmt.Errorf("screen announce: %w", err)
+		}
+		res.AnnounceReply = reply
+		if reply[0] == proto.OpScreenAnnounce && reply[1] == 1 {
+			res.Accepted = true
+			break
+		}
+	}
+	if !res.Accepted {
+		return res, fmt.Errorf("the display did not accept the frame after %d tries; no pages sent", res.Tries)
+	}
+	for i, p := range pages {
+		if err := d.send(p); err != nil {
+			return res, fmt.Errorf("screen page %d/%d: %w", i, len(pages), err)
+		}
+		res.Sent++
+		if progress != nil {
+			progress(res.Sent, len(pages))
+		}
+	}
+	d.sleep(ScreenSettle)
+	return res, nil
+}
+
 // SyncClock sets the screen clock to t. There is no read command, so it
 // cannot be verified by the host: check the screen. Only on yc500 for now.
 func (d *Device) SyncClock(t time.Time, dryRun bool) (proto.Packet, error) {
@@ -169,7 +252,7 @@ func (d *Device) Detect() (proto.Identify, proto.Board, error) {
 	case d.gen != proto.GenUnknown && d.gen != b.Gen:
 		return id, b, fmt.Errorf("device id %d is %s, but %s was requested", id.ID, b.Gen, d.gen)
 	}
-	d.gen = b.Gen
+	d.gen, d.board = b.Gen, b
 	return id, b, nil
 }
 

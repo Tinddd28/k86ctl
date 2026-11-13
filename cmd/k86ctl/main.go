@@ -6,12 +6,17 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
 	"os"
 	"time"
 
 	"keyboard-soft/internal/device"
 	"keyboard-soft/internal/hid"
 	"keyboard-soft/internal/proto"
+	"keyboard-soft/internal/screen"
 )
 
 const usage = `usage: k86ctl [-dev /dev/hidrawN] [-gen yc500|gen2] <command>
@@ -26,6 +31,10 @@ commands:
               Speed is the raw wire value 0..4 (5 freezes the animation). main: 0 is the fastest;
               side: 4 is the fastest. -n prints the packet without sending it.
               Colour names: red orange yellow green cyan blue magenta.
+  screen upload [-slot 0..4] [-fit contain|cover|stretch] [-n] [-preview out.png] IMAGE
+              upload a still picture (PNG/JPEG/GIF first frame) to a screen slot (0xA5/0x25).
+              Writes the display flash, ~15 s. -n converts and writes the preview without
+              touching the keyboard.
   time sync [-n]
               set the screen clock to the current local time (0x28). Write-only: check the screen.
 `
@@ -57,6 +66,8 @@ func main() {
 		if sync, err = parseTimeSync(args[2:]); err == nil {
 			err = withDevice(*devPath, gen, sync)
 		}
+	case len(args) >= 2 && args[0] == "screen" && args[1] == "upload":
+		err = cmdScreenUpload(*devPath, gen, args[2:])
 	case len(args) >= 2 && args[0] == "light" && args[1] == "set":
 		var set func(*device.Device) error
 		if set, err = parseLightSet(args[2:]); err == nil {
@@ -235,6 +246,119 @@ func parseLightSet(args []string) (func(*device.Device) error, error) {
 		fmt.Println("verified: readback matches")
 		return nil
 	}, nil
+}
+
+func cmdScreenUpload(devPath string, gen proto.Generation, args []string) error {
+	fs := flag.NewFlagSet("screen upload", flag.ContinueOnError)
+	slot := fs.Int("slot", 0, "picture slot")
+	fitName := fs.String("fit", "contain", "contain, cover or stretch")
+	dry := fs.Bool("n", false, "dry run: convert only, do not open the keyboard")
+	preview := fs.String("preview", "", "write the converted frame as PNG (decoded back from the wire bytes)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errors.New("screen upload: need exactly one image file")
+	}
+	fit, err := screen.ParseFit(*fitName)
+	if err != nil {
+		return err
+	}
+	if *slot < 0 || *slot > 255 {
+		return fmt.Errorf("screen upload: slot %d out of range", *slot)
+	}
+	src, err := loadImage(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+
+	// Geometry: from the board once identified; the dry run uses the K86 entry.
+	convert := func(s proto.Screen) ([]byte, error) {
+		data := screen.Encode(screen.Scale(src, s.W, s.H, fit))
+		if *preview != "" {
+			img, err := screen.Decode(data, s.W, s.H)
+			if err != nil {
+				return nil, err
+			}
+			if err := writePNG(*preview, img); err != nil {
+				return nil, err
+			}
+			fmt.Printf("preview: %s\n", *preview)
+		}
+		return data, nil
+	}
+
+	if *dry {
+		s := *proto.KnownBoards[1168].Screen
+		data, err := convert(s)
+		if err != nil {
+			return err
+		}
+		ann, err := proto.ScreenAnnounce(s, byte(*slot), len(data))
+		if err != nil {
+			return err
+		}
+		pages, _ := proto.ScreenPages(byte(*slot), data)
+		fmt.Printf("screen %dx%d, %d bytes, %d pages\nannounce 0xa5:\n  %s\nfirst page:\n  %s\n",
+			s.W, s.H, len(data), len(pages), hex.EncodeToString(ann[:20]), hex.EncodeToString(pages[0][:16]))
+		fmt.Println("dry run: keyboard not opened")
+		return nil
+	}
+
+	return withDevice(devPath, gen, func(d *device.Device) error {
+		_, board, err := d.Detect()
+		if err != nil {
+			return err
+		}
+		if board.Screen == nil {
+			return fmt.Errorf("%s: no supported screen", board.Name)
+		}
+		data, err := convert(*board.Screen)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("board: %s, screen %dx%d, slot %d\n", board.Name, board.Screen.W, board.Screen.H, *slot)
+		res, err := d.UploadScreen(byte(*slot), data, func(sent, total int) {
+			if sent%50 == 0 || sent == total {
+				fmt.Printf("\rpages %d/%d", sent, total)
+			}
+		})
+		if res.Sent > 0 {
+			fmt.Println()
+		}
+		fmt.Printf("announce: %s\nreply (try %d): %s\n",
+			hex.EncodeToString(res.Announce[:20]), res.Tries, hex.EncodeToString(res.AnnounceReply[:20]))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("done: %d pages sent; no read-back exists, check the screen\n", res.Sent)
+		return nil
+	})
+}
+
+func loadImage(path string) (image.Image, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return img, nil
+}
+
+func writePNG(path string, img image.Image) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if err := png.Encode(f, img); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func parseTimeSync(args []string) (func(*device.Device) error, error) {

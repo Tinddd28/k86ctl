@@ -19,6 +19,9 @@ var yc500Writes = map[byte]bool{
 	OpSetLighting:  true,
 	OpSetSideLight: true,
 	OpSetClock:     true,
+	// Screen upload: writes the display flash. Rate-limited and gated in device.UploadScreen.
+	OpScreenAnnounce: true,
+	OpScreenPage:     true,
 }
 
 // Generation is the firmware command set. It cannot be derived from the USB PID.
@@ -43,15 +46,18 @@ func (g Generation) String() string {
 
 // Board is an entry of the device-id registry.
 type Board struct {
-	Name string
-	Gen  Generation
+	Name   string
+	Gen    Generation
+	Screen *Screen // nil: no screen, or the upload path is not supported
 }
 
 // KnownBoards maps the id from the 0x8F reply to a board. Source: sharkfin docs/BOARDS.md.
 var KnownBoards = map[uint32]Board{
-	1168: {"Attack Shark K86 (3151:4015, yc3121)", GenYC500}, // verified on hardware 2026-11-13
-	2730: {"Attack Shark K86 (3151:5002, yc3123)", GenGen2},
-	4094: {"Attack Shark K86 (3151:5056, ry6602)", GenGen2},
+	// Verified on hardware 2026-11-13. Screen from sharkfin data/devices.json:
+	// w 240, h 135, mode 16, layers 5.
+	1168: {"Attack Shark K86 (3151:4015, yc3121)", GenYC500, &Screen{W: 240, H: 135, Slots: 5}},
+	2730: {"Attack Shark K86 (3151:5002, yc3123)", GenGen2, nil},
+	4094: {"Attack Shark K86 (3151:5056, ry6602)", GenGen2, nil},
 }
 
 func ParseGeneration(s string) (Generation, error) {
