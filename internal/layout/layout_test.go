@@ -6,7 +6,7 @@ import (
 )
 
 func TestBuildK86(t *testing.T) {
-	placed, extras := Build(k86Layer())
+	placed, extras := Build(SampleK86())
 	if len(placed) != len(tkl) {
 		t.Fatalf("placed %d keys, want all %d TKL positions", len(placed), len(tkl))
 	}

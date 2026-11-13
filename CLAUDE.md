@@ -7,7 +7,7 @@
 
 - Основной язык — **Go**. Работа с железом идёт через hidraw + `ioctl` из `golang.org/x/sys/unix`, **cgo не нужен**.
   C/C++ только если появится реальная необходимость.
-- UI: сначала CLI, затем TUI (bubbletea/lipgloss). Демон (unix socket или D-Bus) и Qt GUI — позже, опционально.
+- UI: CLI и TUI в одном бинарнике: `k86ctl <команда>` и `k86ctl -tui` (bubbletea/lipgloss v1). Демон (unix socket или D-Bus) и Qt GUI — позже, опционально.
 - Поиск устройства — через sysfs (`/sys/class/hidraw/*/device/uevent`, `report_descriptor`), без libudev.
 - Картинки и GIF для экрана — стандартная библиотека (`image/gif`) + `golang.org/x/image/draw`, формат RGB565.
 
@@ -16,8 +16,11 @@
 internal/hid/      — поиск устройства, feature-ioctl, rate limiter
 internal/proto/    — пакеты, checksum, identify, таблицы опкодов по поколениям (yc500 / gen2)
 internal/device/   — высокоуровневое API: SetLighting, SetKeyColors, UploadImage, SyncTime
-cmd/k86ctl/        — CLI
-cmd/k86tui/        — TUI
+internal/layout/   — физическое расположение клавиш (ANSI TKL по именам из keymap)
+internal/keystate/ — сохранённая раскраска клавиш (клавиатура её не отдаёт)
+internal/screen/   — картинки → RGB565 по столбцам, превью
+internal/tui/      — TUI (bubbletea v1), запускается `k86ctl -tui`
+cmd/k86ctl/        — CLI; TUI — флагом `-tui`, CLI-команды сохраняются
 contrib/           — udev-правило, systemd user unit (синхронизация времени)
 ```
 

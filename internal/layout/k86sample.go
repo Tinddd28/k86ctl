@@ -4,6 +4,7 @@ import "keyboard-soft/internal/proto"
 
 // k86Base is the base layer of an Attack Shark K86 (id 1168) as read with
 // keymap get (identical to the sharkfin export): slot -> 4-byte value.
+// Used by tests and offline previews.
 var k86Base = map[int]proto.Slot{
 	0: {0x00, 0x00, 0x29, 0x00}, 1: {0x00, 0x00, 0x35, 0x00}, 2: {0x00, 0x00, 0x2b, 0x00},
 	3: {0x00, 0x00, 0x39, 0x00}, 4: {0x00, 0x00, 0xe1, 0x00}, 5: {0x00, 0x00, 0xe0, 0x00},
@@ -38,7 +39,8 @@ var k86Base = map[int]proto.Slot{
 	96: {0x03, 0x00, 0xea, 0x00}, 97: {0x03, 0x00, 0xe9, 0x00},
 }
 
-func k86Layer() *proto.Layer {
+// SampleK86 returns that base layer.
+func SampleK86() *proto.Layer {
 	var l proto.Layer
 	for i, s := range k86Base {
 		copy(l[i*4:], s[:])

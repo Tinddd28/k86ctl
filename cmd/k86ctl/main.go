@@ -20,9 +20,11 @@ import (
 	"keyboard-soft/internal/hid"
 	"keyboard-soft/internal/proto"
 	"keyboard-soft/internal/screen"
+	"keyboard-soft/internal/tui"
 )
 
 const usage = `usage: k86ctl [-dev /dev/hidrawN] [-gen yc500|gen2] <command>
+       k86ctl -tui [-dev /dev/hidrawN]     interactive terminal UI
 
 commands:
   list        show K86 hidraw nodes (sysfs only, no I/O to the keyboard)
@@ -56,6 +58,7 @@ commands:
 func main() {
 	devPath := flag.String("dev", "", "hidraw node (default: auto-detect the configuration interface)")
 	genFlag := flag.String("gen", "", "firmware generation: yc500 or gen2 (default: unknown)")
+	tuiFlag := flag.Bool("tui", false, "start the interactive terminal UI")
 	flag.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	flag.Parse()
 
@@ -64,6 +67,15 @@ func main() {
 		fail(err)
 	}
 	args := flag.Args()
+	if *tuiFlag {
+		if len(args) > 0 {
+			fail(fmt.Errorf("-tui takes no command (got %q)", args[0]))
+		}
+		if err := tui.Run(*devPath); err != nil {
+			fail(err)
+		}
+		return
+	}
 	if len(args) == 0 {
 		flag.Usage()
 		os.Exit(2)
