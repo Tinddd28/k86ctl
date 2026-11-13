@@ -327,3 +327,27 @@ func TestReadLayerRefusals(t *testing.T) {
 		t.Fatal("refusals must not touch the device")
 	}
 }
+
+func TestSetKeyColors(t *testing.T) {
+	f := &fakeTransport{}
+	var k proto.KeyColors
+	k.Set(0, 0xFF, 0, 0)
+	if err := newK86(f).SetKeyColors(&k); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sent) != 7 {
+		t.Fatalf("sent %d packets, want 7 (SET only, no GET)", len(f.sent))
+	}
+	for i, p := range f.sent {
+		if p[0] != 0x0C || p[4] != byte(i) {
+			t.Fatalf("page %d: % x", i, p[:8])
+		}
+	}
+	if f.sent[0][8] != 0xFF {
+		t.Fatal("slot 0 red missing")
+	}
+	f = &fakeTransport{}
+	if err := newTest(f).SetKeyColors(&k); err == nil || len(f.sent) != 0 {
+		t.Fatal("unknown generation must be refused before I/O")
+	}
+}

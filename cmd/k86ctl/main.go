@@ -34,6 +34,11 @@ commands:
               Speed is the raw wire value 0..4 (5 freezes the animation). main: 0 is the fastest;
               side: 4 is the fastest. -n prints the packet without sending it.
               Colour names: red orange yellow green cyan blue magenta.
+  keys show   per-key colours last written by k86ctl (the keyboard cannot report them)
+  keys set [-n] [-fill #rrggbb] [-activate] [KEY=#rrggbb ...]
+              per-key colours (0x0C, 7 pages to flash). KEY is a name from the keymap (esc, f1, a,
+              space...) or sN for a slot. Unlisted keys keep the saved pattern. -activate switches
+              the lighting to mode 13, which shows them. At most one write per 10 s.
   keymap get [-profile 0..2] [-fn] [-all] [-compare EXPORT.sharkfin.json]
               read keymap layers (0x89 base, 0x90 Fn; read-only). Slots run down the columns,
               6 rows each. -compare checks the read against a sharkfin export.
@@ -75,6 +80,8 @@ func main() {
 		if sync, err = parseTimeSync(args[2:]); err == nil {
 			err = withDevice(*devPath, gen, sync)
 		}
+	case len(args) >= 1 && args[0] == "keys":
+		err = cmdKeys(*devPath, gen, args[1:])
 	case len(args) >= 2 && args[0] == "keymap" && args[1] == "get":
 		err = cmdKeymapGet(*devPath, gen, args[2:])
 	case len(args) >= 2 && args[0] == "screen" && args[1] == "upload":

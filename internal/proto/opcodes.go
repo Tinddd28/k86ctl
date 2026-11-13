@@ -28,6 +28,8 @@ var yc500Writes = map[byte]bool{
 	// Screen upload: writes the display flash. Rate-limited and gated in device.UploadScreen.
 	OpScreenAnnounce: true,
 	OpScreenPage:     true,
+	// Per-key colours: flash, 7 pages; paced in device.SetKeyColors.
+	OpSetUserPic: true,
 }
 
 // Generation is the firmware command set. It cannot be derived from the USB PID.

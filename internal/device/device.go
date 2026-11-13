@@ -248,6 +248,38 @@ func (d *Device) ReadLayer(fn bool, profile int) (proto.Layer, error) {
 	return l, nil
 }
 
+const (
+	// FlashPageGap/FlashSettle: pacing for flash uploads (sharkfin; an X86
+	// stalled at faster rates and recovered only after USB re-enumeration).
+	FlashPageGap = 100 * time.Millisecond
+	FlashSettle  = 2 * time.Second
+	// FlashCooldown is the minimum time between two flash uploads.
+	FlashCooldown = 10 * time.Second
+)
+
+// SetKeyColors writes the per-key colour blob (7 pages to flash). The
+// caller is responsible for FlashCooldown between calls across processes.
+// There is no read-back: GET 0x8C does not reflect the write.
+func (d *Device) SetKeyColors(k *proto.KeyColors) error {
+	if d.gen != proto.GenYC500 {
+		return fmt.Errorf("per-key colours are implemented only for yc500 (generation: %s)", d.gen)
+	}
+	pages, err := proto.UserPicPackets(k)
+	if err != nil {
+		return err
+	}
+	for i, p := range pages {
+		if i > 0 {
+			d.sleep(FlashPageGap)
+		}
+		if err := d.send(p); err != nil {
+			return fmt.Errorf("per-key page %d: %w", i, err)
+		}
+	}
+	d.sleep(FlashSettle)
+	return nil
+}
+
 // SyncClock sets the screen clock to t. There is no read command, so it
 // cannot be verified by the host: check the screen. Only on yc500 for now.
 func (d *Device) SyncClock(t time.Time, dryRun bool) (proto.Packet, error) {
