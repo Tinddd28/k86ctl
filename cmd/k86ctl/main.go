@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
 	"keyboard-soft/internal/device"
 	"keyboard-soft/internal/hid"
@@ -25,6 +26,8 @@ commands:
               Speed is the raw wire value 0..4 (5 freezes the animation). main: 0 is the fastest;
               side: 4 is the fastest. -n prints the packet without sending it.
               Colour names: red orange yellow green cyan blue magenta.
+  time sync [-n]
+              set the screen clock to the current local time (0x28). Write-only: check the screen.
 `
 
 func main() {
@@ -49,6 +52,11 @@ func main() {
 		err = withDevice(*devPath, gen, cmdInfo)
 	case len(args) == 2 && args[0] == "light" && args[1] == "get":
 		err = withDevice(*devPath, gen, cmdLightGet)
+	case len(args) >= 2 && args[0] == "time" && args[1] == "sync":
+		var sync func(*device.Device) error
+		if sync, err = parseTimeSync(args[2:]); err == nil {
+			err = withDevice(*devPath, gen, sync)
+		}
 	case len(args) >= 2 && args[0] == "light" && args[1] == "set":
 		var set func(*device.Device) error
 		if set, err = parseLightSet(args[2:]); err == nil {
@@ -225,6 +233,34 @@ func parseLightSet(args []string) (func(*device.Device) error, error) {
 			return err
 		}
 		fmt.Println("verified: readback matches")
+		return nil
+	}, nil
+}
+
+func parseTimeSync(args []string) (func(*device.Device) error, error) {
+	fs := flag.NewFlagSet("time sync", flag.ContinueOnError)
+	dry := fs.Bool("n", false, "dry run: print the packet, send nothing")
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	if fs.NArg() > 0 {
+		return nil, fmt.Errorf("time sync: unexpected argument %q", fs.Arg(0))
+	}
+	return func(d *device.Device) error {
+		if _, _, err := d.Detect(); err != nil {
+			return err
+		}
+		now := time.Now()
+		p, err := d.SyncClock(now, *dry)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("time:   %s\npacket 0x28:\n  %s\n", now.Format("2006-01-02 15:04:05 MST"), hex.EncodeToString(p[:16]))
+		if *dry {
+			fmt.Println("dry run: nothing sent")
+		} else {
+			fmt.Println("sent (no read command exists: check the clock on the screen)")
+		}
 		return nil
 	}, nil
 }

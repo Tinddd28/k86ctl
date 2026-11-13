@@ -11,12 +11,14 @@ const (
 
 	OpSetLighting  = 0x07 // LEDPARAM, checksum in byte 8; verified on K86
 	OpSetSideLight = 0x08 // SLEDPARAM, same layout and checksum
+	OpSetClock     = 0x28 // screen clock; write-only, stored in RAM, both families per PROTOCOL.md
 )
 
 // yc500Writes are write opcodes implemented and allowed on yc500.
 var yc500Writes = map[byte]bool{
 	OpSetLighting:  true,
 	OpSetSideLight: true,
+	OpSetClock:     true,
 }
 
 // Generation is the firmware command set. It cannot be derived from the USB PID.

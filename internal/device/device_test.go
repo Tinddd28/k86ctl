@@ -212,3 +212,27 @@ func TestSetLightingRejectsNewOutOfRangeSpeed(t *testing.T) {
 		t.Fatalf("err %v, sent %d", err, len(f.sent))
 	}
 }
+
+func TestSyncClock(t *testing.T) {
+	ts := time.Date(2026, time.November, 13, 21, 5, 9, 0, time.Local)
+	// The GET after SET returns whatever was there before (stale): must not be an error.
+	f := &fakeTransport{replies: []proto.Packet{{0x87, 1, 2, 3}}}
+	p, err := newYC500(f).SyncClock(ts, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sent) != 1 || f.sent[0] != p || p[0] != 0x28 || p[12] != 21 {
+		t.Fatalf("sent %d packets, % x", len(f.sent), p[:15])
+	}
+}
+
+func TestSyncClockDryRunAndGate(t *testing.T) {
+	ts := time.Date(2026, time.November, 13, 21, 5, 9, 0, time.Local)
+	f := &fakeTransport{}
+	if _, err := newYC500(f).SyncClock(ts, true); err != nil || len(f.sent) != 0 {
+		t.Fatalf("dry run: err %v, sent %d", err, len(f.sent))
+	}
+	if _, err := newTest(f).SyncClock(ts, false); err == nil || len(f.sent) != 0 {
+		t.Fatal("unknown generation must be refused before I/O")
+	}
+}

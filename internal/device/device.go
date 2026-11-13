@@ -98,6 +98,45 @@ func (d *Device) Transact(p proto.Packet) (proto.Packet, error) {
 	return reply, nil
 }
 
+// write sends a SET that has no acknowledgement: the GET that follows returns
+// the previous reply on K86 (verified for 0x07/0x08), so it is returned for
+// display only and not checked. sent reports whether the SET reached the device.
+func (d *Device) write(p proto.Packet) (reply proto.Packet, sent bool, err error) {
+	if err := proto.CheckAllowed(p[0], d.gen); err != nil {
+		return reply, false, err
+	}
+	err = d.lim.Do(func() error {
+		if err := d.t.SetFeature(p); err != nil {
+			return err
+		}
+		sent = true
+		d.sleep(ReplyDelay)
+		var err error
+		reply, err = d.t.GetFeature()
+		return err
+	})
+	if err == nil {
+		d.lastReply, d.haveLast = reply, true
+	}
+	return reply, sent, err
+}
+
+// SyncClock sets the screen clock to t. There is no read command, so it
+// cannot be verified by the host: check the screen. Only on yc500 for now.
+func (d *Device) SyncClock(t time.Time, dryRun bool) (proto.Packet, error) {
+	if d.gen != proto.GenYC500 {
+		return proto.Packet{}, fmt.Errorf("time sync is implemented only for yc500 (generation: %s)", d.gen)
+	}
+	p, err := proto.ClockCommand(t)
+	if err != nil || dryRun {
+		return p, err
+	}
+	if _, _, err := d.write(p); err != nil {
+		return p, fmt.Errorf("write clock: %w", err)
+	}
+	return p, nil
+}
+
 func (d *Device) simple(op byte) (proto.Packet, error) {
 	p, err := proto.Command(op)
 	if err != nil {
@@ -184,25 +223,10 @@ func (d *Device) SetLighting(z proto.Zone, change func(proto.Lighting) proto.Lig
 		res.After = cur
 		return res, nil
 	}
-	if err := proto.CheckAllowed(z.SetOp, d.gen); err != nil {
-		return res, err
-	}
-	// The reply to a SET is not an acknowledgement (on K86 it is the previous
-	// GET reply); the readback below is the verification.
-	err = d.lim.Do(func() error {
-		if err := d.t.SetFeature(res.Packet); err != nil {
-			return err
-		}
-		res.Written = true
-		d.sleep(ReplyDelay)
-		var err error
-		res.WriteReply, err = d.t.GetFeature()
-		return err
-	})
+	res.WriteReply, res.Written, err = d.write(res.Packet)
 	if err != nil {
 		return res, fmt.Errorf("write %s lighting: %w", z.Name, err)
 	}
-	d.lastReply, d.haveLast = res.WriteReply, true
 	res.After, _, err = d.Lighting(z)
 	if err != nil {
 		return res, fmt.Errorf("read back %s lighting: %w", z.Name, err)
