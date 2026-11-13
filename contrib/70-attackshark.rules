@@ -1,0 +1,3 @@
+# Attack Shark K86 (ROYUAN 3151:xxxx): give the logged-in user access to hidraw nodes.
+# Install: sudo cp contrib/70-attackshark.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3151", MODE="0660", TAG+="uaccess"
