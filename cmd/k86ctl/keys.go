@@ -1,75 +1,18 @@
 package main
 
 import (
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"keyboard-soft/internal/device"
+	"keyboard-soft/internal/keystate"
+	"keyboard-soft/internal/layout"
 	"keyboard-soft/internal/proto"
 )
-
-// keyState is the last per-key pattern written by this tool. The keyboard
-// cannot report it (GET 0x8C does not reflect writes), so it lives here.
-type keyState struct {
-	DeviceID uint32    `json:"deviceId"`
-	Colors   string    `json:"colors"` // hex, 384 bytes
-	Written  time.Time `json:"written"`
-}
-
-func keyStatePath(id uint32) (string, error) {
-	dir := os.Getenv("XDG_STATE_HOME")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		dir = filepath.Join(home, ".local", "state")
-	}
-	return filepath.Join(dir, "k86ctl", fmt.Sprintf("keycolors-%d.json", id)), nil
-}
-
-// loadKeyState returns the saved pattern; ok is false when there is none.
-func loadKeyState(path string) (k proto.KeyColors, st keyState, ok bool, err error) {
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return k, st, false, nil
-	}
-	if err != nil {
-		return k, st, false, err
-	}
-	if err := json.Unmarshal(b, &st); err != nil {
-		return k, st, false, fmt.Errorf("%s: %w", path, err)
-	}
-	raw, err := hex.DecodeString(st.Colors)
-	if err != nil || len(raw) != proto.KeyColorBytes {
-		return k, st, false, fmt.Errorf("%s: colors must be %d hex bytes", path, proto.KeyColorBytes)
-	}
-	copy(k[:], raw)
-	return k, st, true, nil
-}
-
-func saveKeyState(path string, st keyState) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	b, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
 
 // keyNames maps lower-case key names from the board's base layer (profile 0)
 // to matrix slots, so colours can be addressed as "esc" or "f1".
@@ -82,9 +25,8 @@ func keyNames(d *device.Device) (map[string]int, [proto.KeymapSlots]string, erro
 	names := map[string]int{}
 	for i := 0; i < proto.KeymapSlots; i++ {
 		s := l.Slot(i)
-		labels[i] = strings.TrimPrefix(s.String(), "HID ")
-		if s.IsZero() {
-			labels[i] = ""
+		labels[i] = layout.SlotName(s)
+		if labels[i] == "" {
 			continue
 		}
 		key := strings.ToLower(labels[i])
@@ -138,14 +80,15 @@ func keysShow(d *device.Device) error {
 	if err != nil {
 		return err
 	}
-	path, err := keyStatePath(id.ID)
+	path, err := keystate.Path(id.ID)
 	if err != nil {
 		return err
 	}
-	k, st, ok, err := loadKeyState(path)
+	st, ok, err := keystate.Load(path)
 	if err != nil {
 		return err
 	}
+	k := st.Colors
 	if !ok {
 		fmt.Printf("no pattern saved yet (%s); the keyboard cannot report its own\n", path)
 		return nil
@@ -206,14 +149,15 @@ func keysSet(devPath string, gen proto.Generation, args []string) error {
 		if err != nil {
 			return err
 		}
-		path, err := keyStatePath(id.ID)
+		path, err := keystate.Path(id.ID)
 		if err != nil {
 			return err
 		}
-		cur, st, saved, err := loadKeyState(path)
+		st, saved, err := keystate.Load(path)
 		if err != nil {
 			return err
 		}
+		cur := st.Colors
 		names, labels, err := keyNames(d)
 		if err != nil {
 			return err
@@ -266,7 +210,7 @@ func keysSet(devPath string, gen proto.Generation, args []string) error {
 			if err := d.SetKeyColors(&next); err != nil {
 				return err
 			}
-			if err := saveKeyState(path, keyState{DeviceID: id.ID, Colors: hex.EncodeToString(next[:]), Written: time.Now()}); err != nil {
+			if err := keystate.Save(path, keystate.State{DeviceID: id.ID, Colors: next, Written: time.Now()}); err != nil {
 				return fmt.Errorf("written to the keyboard, but saving %s failed: %w", path, err)
 			}
 			fmt.Printf("written: %d pages; saved to %s\n", proto.KeyColorPages, path)

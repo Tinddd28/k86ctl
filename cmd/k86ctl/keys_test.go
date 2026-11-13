@@ -1,31 +1,6 @@
 package main
 
-import (
-	"encoding/hex"
-	"path/filepath"
-	"testing"
-	"time"
-
-	"keyboard-soft/internal/proto"
-)
-
-func TestKeyStateRoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "k86ctl", "keycolors-1168.json")
-	if _, _, ok, err := loadKeyState(path); ok || err != nil {
-		t.Fatalf("missing file: ok %v err %v", ok, err)
-	}
-	var k proto.KeyColors
-	k.Set(65, 1, 2, 3)
-	now := time.Now().Round(time.Second)
-	st := keyState{DeviceID: 1168, Colors: hex.EncodeToString(k[:]), Written: now}
-	if err := saveKeyState(path, st); err != nil {
-		t.Fatal(err)
-	}
-	got, st2, ok, err := loadKeyState(path)
-	if err != nil || !ok || got != k || !st2.Written.Equal(now) {
-		t.Fatalf("round trip: ok %v err %v", ok, err)
-	}
-}
+import "testing"
 
 func TestResolveKey(t *testing.T) {
 	names := map[string]int{"esc": 0, "f1": 6, "space": 40}
