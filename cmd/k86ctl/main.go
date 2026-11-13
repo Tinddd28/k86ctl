@@ -7,10 +7,12 @@ import (
 	"flag"
 	"fmt"
 	"image"
+	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
 	"image/png"
 	"os"
+	"strings"
 	"time"
 
 	"keyboard-soft/internal/device"
@@ -35,6 +37,9 @@ commands:
               upload a still picture (PNG/JPEG/GIF first frame) to a screen slot (0xA5/0x25).
               Writes the display flash, ~15 s. -n converts and writes the preview without
               touching the keyboard.
+  screen clear [-slot 0..4] [-color #rrggbb] [-n] [-preview out.png]
+              overwrite a slot with a solid colour (default black). There is no safe erase:
+              0x2C would wipe the whole display flash, including other slots.
   time sync [-n]
               set the screen clock to the current local time (0x28). Write-only: check the screen.
 `
@@ -67,7 +72,9 @@ func main() {
 			err = withDevice(*devPath, gen, sync)
 		}
 	case len(args) >= 2 && args[0] == "screen" && args[1] == "upload":
-		err = cmdScreenUpload(*devPath, gen, args[2:])
+		err = cmdScreenUpload(*devPath, gen, args[2:], false)
+	case len(args) >= 2 && args[0] == "screen" && args[1] == "clear":
+		err = cmdScreenUpload(*devPath, gen, args[2:], true)
 	case len(args) >= 2 && args[0] == "light" && args[1] == "set":
 		var set func(*device.Device) error
 		if set, err = parseLightSet(args[2:]); err == nil {
@@ -248,16 +255,27 @@ func parseLightSet(args []string) (func(*device.Device) error, error) {
 	}, nil
 }
 
-func cmdScreenUpload(devPath string, gen proto.Generation, args []string) error {
-	fs := flag.NewFlagSet("screen upload", flag.ContinueOnError)
+// cmdScreenUpload uploads an image file, or with clear a solid colour frame.
+// There is no erase command we may use (0x2C wipes the display flash), so
+// "clear" overwrites the slot with a uniform picture.
+func cmdScreenUpload(devPath string, gen proto.Generation, args []string, clear bool) error {
+	name := "screen upload"
+	if clear {
+		name = "screen clear"
+	}
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	slot := fs.Int("slot", 0, "picture slot")
+	fill := fs.String("color", "#000000", "screen clear: fill colour #rrggbb")
 	fitName := fs.String("fit", "contain", "contain, cover or stretch")
 	dry := fs.Bool("n", false, "dry run: convert only, do not open the keyboard")
 	preview := fs.String("preview", "", "write the converted frame as PNG (decoded back from the wire bytes)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() != 1 {
+	if clear && fs.NArg() != 0 {
+		return errors.New("screen clear: takes no file")
+	}
+	if !clear && fs.NArg() != 1 {
 		return errors.New("screen upload: need exactly one image file")
 	}
 	fit, err := screen.ParseFit(*fitName)
@@ -267,8 +285,17 @@ func cmdScreenUpload(devPath string, gen proto.Generation, args []string) error 
 	if *slot < 0 || *slot > 255 {
 		return fmt.Errorf("screen upload: slot %d out of range", *slot)
 	}
-	src, err := loadImage(fs.Arg(0))
-	if err != nil {
+	var src image.Image
+	if clear {
+		c, err := parseHexColour(*fill)
+		if err != nil {
+			return err
+		}
+		px := image.NewRGBA(image.Rect(0, 0, 1, 1)) // image.Uniform has unbounded bounds: unscalable
+		px.SetRGBA(0, 0, c)
+		src = px
+		fit = screen.Stretch
+	} else if src, err = loadImage(fs.Arg(0)); err != nil {
 		return err
 	}
 
@@ -334,6 +361,18 @@ func cmdScreenUpload(devPath string, gen proto.Generation, args []string) error 
 		fmt.Printf("done: %d pages sent; no read-back exists, check the screen\n", res.Sent)
 		return nil
 	})
+}
+
+func parseHexColour(s string) (color.RGBA, error) {
+	var v uint32
+	h := strings.TrimPrefix(s, "#")
+	if len(h) != 6 {
+		return color.RGBA{}, fmt.Errorf("colour %q: want #rrggbb", s)
+	}
+	if _, err := fmt.Sscanf(h, "%06x", &v); err != nil {
+		return color.RGBA{}, fmt.Errorf("colour %q: %v", s, err)
+	}
+	return color.RGBA{byte(v >> 16), byte(v >> 8), byte(v), 0xFF}, nil
 }
 
 func loadImage(path string) (image.Image, error) {
