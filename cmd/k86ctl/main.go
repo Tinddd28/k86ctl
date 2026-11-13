@@ -1,0 +1,239 @@
+// k86ctl configures the Attack Shark K86 over hidraw. Read-only for now.
+package main
+
+import (
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+
+	"keyboard-soft/internal/device"
+	"keyboard-soft/internal/hid"
+	"keyboard-soft/internal/proto"
+)
+
+const usage = `usage: k86ctl [-dev /dev/hidrawN] [-gen yc500|gen2] <command>
+
+commands:
+  list        show K86 hidraw nodes (sysfs only, no I/O to the keyboard)
+  info        identify (0x8F) and firmware revision (0x80)
+  light get   main (0x87) and side (0x88) lighting
+  light set [-zone main|side] [-n] [-mode N] [-speed 0..5] [-brightness 0..4] [-color NAME|#rrggbb|rainbow]
+              write lighting: main 0x07 (modes 1..24) or side 0x08 (0 off, 1 static, 2 breathing,
+              3 neon, 4 wave, 5 snake); yc500 only; unspecified fields keep their current value.
+              Speed is the raw wire value 0..4 (5 freezes the animation). main: 0 is the fastest;
+              side: 4 is the fastest. -n prints the packet without sending it.
+              Colour names: red orange yellow green cyan blue magenta.
+`
+
+func main() {
+	devPath := flag.String("dev", "", "hidraw node (default: auto-detect the configuration interface)")
+	genFlag := flag.String("gen", "", "firmware generation: yc500 or gen2 (default: unknown)")
+	flag.Usage = func() { fmt.Fprint(os.Stderr, usage) }
+	flag.Parse()
+
+	gen, err := proto.ParseGeneration(*genFlag)
+	if err != nil {
+		fail(err)
+	}
+	args := flag.Args()
+	if len(args) == 0 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	switch {
+	case len(args) == 1 && args[0] == "list":
+		err = cmdList()
+	case len(args) == 1 && args[0] == "info":
+		err = withDevice(*devPath, gen, cmdInfo)
+	case len(args) == 2 && args[0] == "light" && args[1] == "get":
+		err = withDevice(*devPath, gen, cmdLightGet)
+	case len(args) >= 2 && args[0] == "light" && args[1] == "set":
+		var set func(*device.Device) error
+		if set, err = parseLightSet(args[2:]); err == nil {
+			err = withDevice(*devPath, gen, set)
+		}
+	default:
+		flag.Usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		fail(err)
+	}
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "k86ctl:", err)
+	os.Exit(1)
+}
+
+func withDevice(path string, gen proto.Generation, f func(*device.Device) error) error {
+	d, err := device.Open(path, gen)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return f(d)
+}
+
+func cmdList() error {
+	nodes, err := hid.List()
+	if err != nil {
+		return err
+	}
+	if len(nodes) == 0 {
+		fmt.Println("no devices with vendor 3151 found")
+		return nil
+	}
+	for _, n := range nodes {
+		role := ""
+		switch {
+		case n.ProductID == hid.BootloaderPID:
+			role = "  BOOTLOADER MODE"
+		case n.IsConfig():
+			role = "  <- configuration"
+		}
+		fmt.Printf("%-10s %04x:%04x  if%d  %s%s\n", n.DevPath, n.VendorID, n.ProductID, n.Interface(), n.HIDName, role)
+		for _, c := range n.Collections {
+			fmt.Printf("    usage %04x:%04x  in=%v out=%v feature=%v\n", c.UsagePage, c.Usage, c.Input, c.Output, c.Feature)
+		}
+	}
+	return nil
+}
+
+func cmdInfo(d *device.Device) error {
+	id, board, err := d.Detect()
+	printRaw("identify 0x8F", id.Raw)
+	fmt.Printf("  id            %d (0x%x)\n", id.ID, id.ID)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("  board         %s\n  generation    %s\n", board.Name, board.Gen)
+	// Gen2Revision is not printed: on this K86 reply bytes 7..8 echo the request (byte 7 = its checksum).
+
+	r, err := d.Revision()
+	printRaw("revision 0x80", r)
+	if err != nil {
+		return err
+	}
+	if rev, err := proto.ParseRevisionYC500(r); err == nil {
+		fmt.Printf("  yc500 revision 0x%04x (all zeros is typical for gen2)\n", rev)
+	}
+	return nil
+}
+
+func cmdLightGet(d *device.Device) error {
+	for _, z := range []proto.Zone{proto.MainZone, proto.SideZone} {
+		l, raw, err := d.Lighting(z)
+		printRaw(fmt.Sprintf("%s lighting 0x%02x", z.Name, z.GetOp), raw)
+		var stale *device.ErrStale
+		if errors.As(err, &stale) {
+			fmt.Println("  ", err)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		printLighting(" ", z, l)
+	}
+	return nil
+}
+
+func parseLightSet(args []string) (func(*device.Device) error, error) {
+	fs := flag.NewFlagSet("light set", flag.ContinueOnError)
+	zoneName := fs.String("zone", "main", "main or side")
+	dry := fs.Bool("n", false, "dry run: print the packet, send nothing")
+	mode := fs.Int("mode", -1, "lighting mode")
+	speed := fs.Int("speed", -1, "wire speed (main: 0 fastest, side: 4 fastest)")
+	bright := fs.Int("brightness", -1, "brightness 0..4")
+	colour := fs.String("color", "", "preset name, rainbow or #rrggbb")
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	if fs.NArg() > 0 {
+		return nil, fmt.Errorf("light set: unexpected argument %q", fs.Arg(0))
+	}
+	zone, err := proto.ZoneByName(*zoneName)
+	if err != nil {
+		return nil, err
+	}
+	if *mode < 0 && *speed < 0 && *bright < 0 && *colour == "" {
+		return nil, errors.New("light set: nothing to change")
+	}
+	for _, v := range []struct {
+		name string
+		val  int
+	}{{"mode", *mode}, {"speed", *speed}, {"brightness", *bright}} {
+		if v.val > 255 {
+			return nil, fmt.Errorf("light set: %s %d out of range", v.name, v.val)
+		}
+	}
+	var (
+		flags, r, g, b byte
+		hasRGB         bool
+	)
+	if *colour != "" {
+		var err error
+		if flags, r, g, b, hasRGB, err = proto.ParseColour(*colour); err != nil {
+			return nil, err
+		}
+	}
+	change := func(l proto.Lighting) proto.Lighting {
+		if *mode >= 0 {
+			l.Mode = byte(*mode)
+		}
+		if *speed >= 0 {
+			l.WireSpeed = byte(*speed)
+		}
+		if *bright >= 0 {
+			l.Brightness = byte(*bright)
+		}
+		if *colour != "" {
+			l.Flags = flags
+			if hasRGB {
+				l.R, l.G, l.B = r, g, b
+			}
+		}
+		return l
+	}
+	return func(d *device.Device) error {
+		_, board, err := d.Detect()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("board: %s, generation %s\n", board.Name, board.Gen)
+		res, err := d.SetLighting(zone, change, *dry)
+		printLighting("before", zone, res.Before)
+		if res.Packet != (proto.Packet{}) {
+			fmt.Printf("packet 0x%02x:\n  %s\n", zone.SetOp, hex.EncodeToString(res.Packet[:16]))
+		}
+		switch {
+		case err != nil && !res.Written:
+			return err
+		case *dry:
+			fmt.Println("dry run: nothing sent")
+			return nil
+		case !res.Written:
+			fmt.Println("already set: nothing written")
+			return nil
+		}
+		// On K86 the GET after SET 0x07 returns the previous 0x87 reply: not an acknowledgement.
+		fmt.Printf("reply after SET (stale, not an ack):\n  %s\n", hex.EncodeToString(res.WriteReply[:16]))
+		printLighting("after ", zone, res.After)
+		if err != nil {
+			return err
+		}
+		fmt.Println("verified: readback matches")
+		return nil
+	}, nil
+}
+
+func printLighting(label string, z proto.Zone, l proto.Lighting) {
+	fmt.Printf("%s: mode %d (%s), wire speed %d, brightness %d, option %d, flags %d, rgb #%02x%02x%02x -> %s\n",
+		label, l.Mode, z.Modes[l.Mode], l.WireSpeed, l.Brightness, l.Option, l.Flags, l.R, l.G, l.B, l.ColourName())
+}
+
+func printRaw(name string, p proto.Packet) {
+	fmt.Printf("%s:\n  %s\n  %s\n", name, hex.EncodeToString(p[:32]), hex.EncodeToString(p[32:]))
+}
