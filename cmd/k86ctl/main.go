@@ -38,8 +38,8 @@ commands:
               Writes the display flash, ~15 s. -n converts and writes the preview without
               touching the keyboard.
   screen clear [-slot 0..4] [-color #rrggbb] [-n] [-preview out.png]
-              overwrite a slot with a solid colour (default black). There is no safe erase:
-              0x2C would wipe the whole display flash, including other slots.
+              overwrite a slot with a solid colour. The default, all black, frees the slot: the K86
+              drops it from the knob menu (verified). 0x2C is never used: it wipes all slots.
   time sync [-n]
               set the screen clock to the current local time (0x28). Write-only: check the screen.
 `
