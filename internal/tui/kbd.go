@@ -7,7 +7,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"keyboard-soft/internal/layout"
+	"github.com/Tinddd28/k86ctl/internal/layout"
 )
 
 // colsPerUnit is how many terminal columns one key width (1u) takes.

@@ -7,8 +7,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"keyboard-soft/internal/layout"
-	"keyboard-soft/internal/proto"
+	"github.com/Tinddd28/k86ctl/internal/layout"
+	"github.com/Tinddd28/k86ctl/internal/proto"
 )
 
 var ansi = regexp.MustCompile(`\x1b\[[0-9;]*m`)

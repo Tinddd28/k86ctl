@@ -9,7 +9,7 @@ package layout
 import (
 	"strings"
 
-	"keyboard-soft/internal/proto"
+	"github.com/Tinddd28/k86ctl/internal/proto"
 )
 
 // Key is a slot placed on the drawing. Units are key widths (1u).

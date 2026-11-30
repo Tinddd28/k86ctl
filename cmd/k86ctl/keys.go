@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"keyboard-soft/internal/device"
-	"keyboard-soft/internal/keystate"
-	"keyboard-soft/internal/layout"
-	"keyboard-soft/internal/proto"
+	"github.com/Tinddd28/k86ctl/internal/device"
+	"github.com/Tinddd28/k86ctl/internal/keystate"
+	"github.com/Tinddd28/k86ctl/internal/layout"
+	"github.com/Tinddd28/k86ctl/internal/proto"
 )
 
 // keyNames maps lower-case key names from the board's base layer (profile 0)

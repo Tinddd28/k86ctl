@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"keyboard-soft/internal/hid"
-	"keyboard-soft/internal/proto"
+	"github.com/Tinddd28/k86ctl/internal/hid"
+	"github.com/Tinddd28/k86ctl/internal/proto"
 )
 
 const (

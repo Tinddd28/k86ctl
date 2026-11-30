@@ -9,10 +9,10 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"keyboard-soft/internal/device"
-	"keyboard-soft/internal/keystate"
-	"keyboard-soft/internal/layout"
-	"keyboard-soft/internal/proto"
+	"github.com/Tinddd28/k86ctl/internal/device"
+	"github.com/Tinddd28/k86ctl/internal/keystate"
+	"github.com/Tinddd28/k86ctl/internal/layout"
+	"github.com/Tinddd28/k86ctl/internal/proto"
 )
 
 // paintTab edits the per-key colours locally. w writes the whole pattern

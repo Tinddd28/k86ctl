@@ -1,6 +1,6 @@
 package layout
 
-import "keyboard-soft/internal/proto"
+import "github.com/Tinddd28/k86ctl/internal/proto"
 
 // k86Base is the base layer of an Attack Shark K86 (id 1168) as read with
 // keymap get (identical to the sharkfin export): slot -> 4-byte value.

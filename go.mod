@@ -1,11 +1,11 @@
-module keyboard-soft
+module github.com/Tinddd28/k86ctl
 
-go 1.27.3
+go 1.27.4
 
 require (
-	github.com/charmbracelet/bubbles v1.0.0
-	github.com/charmbracelet/bubbletea v1.3.10
-	github.com/charmbracelet/lipgloss v1.1.0
+	github.com/charmbracelet/bubbles v1.0.1
+	github.com/charmbracelet/bubbletea v1.3.11
+	github.com/charmbracelet/lipgloss v1.1.1
 	golang.org/x/image v0.48.0
 	golang.org/x/sys v0.50.0
 )

@@ -16,11 +16,11 @@ import (
 	"strings"
 	"time"
 
-	"keyboard-soft/internal/device"
-	"keyboard-soft/internal/hid"
-	"keyboard-soft/internal/proto"
-	"keyboard-soft/internal/screen"
-	"keyboard-soft/internal/tui"
+	"github.com/Tinddd28/k86ctl/internal/device"
+	"github.com/Tinddd28/k86ctl/internal/hid"
+	"github.com/Tinddd28/k86ctl/internal/proto"
+	"github.com/Tinddd28/k86ctl/internal/screen"
+	"github.com/Tinddd28/k86ctl/internal/tui"
 )
 
 const usage = `usage: k86ctl [-dev /dev/hidrawN] [-gen yc500|gen2] <command>

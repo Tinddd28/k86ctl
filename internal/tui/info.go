@@ -7,7 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"keyboard-soft/internal/device"
+	"github.com/Tinddd28/k86ctl/internal/device"
 )
 
 func (m *model) updateInfo(msg tea.KeyMsg) tea.Cmd {

@@ -6,9 +6,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"keyboard-soft/internal/device"
-	"keyboard-soft/internal/layout"
-	"keyboard-soft/internal/proto"
+	"github.com/Tinddd28/k86ctl/internal/device"
+	"github.com/Tinddd28/k86ctl/internal/layout"
+	"github.com/Tinddd28/k86ctl/internal/proto"
 )
 
 // keymapTab shows a keymap layer on the drawing. Read-only.

@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"keyboard-soft/internal/proto"
+	"github.com/Tinddd28/k86ctl/internal/proto"
 )
 
 type State struct {
